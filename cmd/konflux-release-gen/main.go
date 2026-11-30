@@ -28,6 +28,7 @@ func run() error {
 	const (
 		componentReleaseType = "component"
 		fbcReleaseType       = "fbc"
+		cdnReleaseType       = "cdn"
 
 		stageEnv = "stage"
 		prodEnv  = "prod"
@@ -40,7 +41,7 @@ func run() error {
 	var environment, soRevision, overrideSnapshotDir, output, releaseType, advisoryType string
 	pflag.StringVar(&environment, "environment", "prod", fmt.Sprintf("Environment to use. Available values: [%s, %s]", stageEnv, prodEnv))
 	pflag.StringVar(&soRevision, "so-revision", "main", "SO revision to get snapshots from")
-	pflag.StringVar(&releaseType, "type", "component", fmt.Sprintf("Type of the release. Available values: [%s, %s]", componentReleaseType, fbcReleaseType))
+	pflag.StringVar(&releaseType, "type", "component", fmt.Sprintf("Type of the release. Available values: [%s, %s, %s]", componentReleaseType, fbcReleaseType, cdnReleaseType))
 	pflag.StringVar(&advisoryType, "advisory-type", advisoryTypeRHEA, fmt.Sprintf("Advisory type for the release notes. Available values: [%s, %s, %s]", advisoryTypeRHEA, advisoryTypeRHSA, advisoryTypeRHBA))
 	pflag.StringVar(&overrideSnapshotDir, "so-snapshot-directory", ".konflux-release", "The directory containing Serverless Operator override snapshots")
 	pflag.StringVar(&output, "output", ".konflux", "Path to output directory")
@@ -95,6 +96,26 @@ func run() error {
 		}
 		appName := konfluxgen.AppName(soReleaseBranch)
 		releasePlan := konfluxgen.ReleasePlanAdmissionName(appName, soMetadata.Project.Version, environment) // releasePlanName == releasePlanAdmissionName
+
+		cfg := konfluxgen.ReleaseConfig{
+			Snapshot:            snapshot,
+			ReleasePlan:         releasePlan,
+			Environment:         environment,
+			AdvisoryType:        advisoryType,
+			ResourcesOutputPath: outputDir,
+		}
+
+		if err := konfluxgen.GenerateRelease(ctx, cfg); err != nil {
+			return fmt.Errorf("could not generate release: %w", err)
+		}
+	} else if strings.ToLower(releaseType) == cdnReleaseType {
+		// The CLI artifacts image pushed to the CDN is part of the component snapshot.
+		snapshot, err := componentSnapshotName(overrideSnapshotsPath)
+		if err != nil {
+			return fmt.Errorf("could not get snapshot name: %w", err)
+		}
+		appName := konfluxgen.AppName(soReleaseBranch)
+		releasePlan := konfluxgen.CDNReleasePlanAdmissionName(appName, soMetadata.Project.Version, environment) // releasePlanName == releasePlanAdmissionName
 
 		cfg := konfluxgen.ReleaseConfig{
 			Snapshot:            snapshot,

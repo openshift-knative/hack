@@ -84,8 +84,14 @@ var ComponentReleasePlanAdmissionsTemplate embed.FS
 //go:embed releaseplanadmission-fbc.template.yaml
 var FBCReleasePlanAdmissionsTemplate embed.FS
 
+//go:embed releaseplanadmission-cdn.template.yaml
+var CDNReleasePlanAdmissionsTemplate embed.FS
+
 //go:embed releaseplan.template.yaml
 var ReleasePlanTemplate embed.FS
+
+//go:embed releaseplan-cdn.template.yaml
+var CDNReleasePlanTemplate embed.FS
 
 //go:embed release.template.yaml
 var ReleaseTemplate embed.FS
@@ -665,6 +671,18 @@ func Generate(cfg Config) error {
 		); err != nil {
 			return fmt.Errorf("failed to generate ReleasePlan: %w", err)
 		}
+
+		if err := GenerateCDNReleasePlanAdmission(cfg, csv); err != nil {
+			return fmt.Errorf("failed to generate CDN ReleasePlanAdmission: %w", err)
+		}
+
+		if err := GenerateCDNReleasePlans(
+			cfg.ResourcesOutputPath,
+			cfg.ApplicationName,
+			consistentVersion(cfg, csv).String(),
+		); err != nil {
+			return fmt.Errorf("failed to generate CDN ReleasePlan: %w", err)
+		}
 	}
 
 	return nil
@@ -1032,6 +1050,14 @@ type rpaComponentData struct {
 	AtlasServer     string
 }
 
+type rpaCDNData struct {
+	rpaBaseData
+
+	ApplicationName string
+	Component       ComponentImageRepoRef
+	CDNEnv          string
+}
+
 func GenerateFBCReleasePlanAdmission(applications []string, resourceOutputPath string, appName string, soVersion string) error {
 	outputDir := filepath.Join(resourceOutputPath, ReleasePlanAdmissionsDirectoryName)
 	if err := os.MkdirAll(outputDir, 0777); err != nil {
@@ -1165,6 +1191,102 @@ func GenerateComponentReleasePlanAdmission(cfg Config, csv *operatorsv1alpha1.Cl
 	return nil
 }
 
+// GenerateCDNReleasePlanAdmission creates the ReleasePlanAdmissions that push the kn CLI
+// artifacts to the Red Hat CDN. Unlike the component RPA it maps a single component (the
+// client CLI artifacts image) and unpacks named binaries out of it via the content gateway.
+func GenerateCDNReleasePlanAdmission(cfg Config, csv *operatorsv1alpha1.ClusterServiceVersion) error {
+	soVersion := consistentVersion(cfg, csv)
+
+	outputDir := filepath.Join(cfg.ResourcesOutputPath, ReleasePlanAdmissionsDirectoryName)
+	if err := os.MkdirAll(outputDir, 0777); err != nil {
+		return fmt.Errorf("failed to create release plan admissions directory: %w", err)
+	}
+
+	components, err := getComponentImageRefs(csv)
+	if err != nil {
+		return fmt.Errorf("failed to get component image refs: %w", err)
+	}
+
+	component, err := cliArtifactsComponent(components)
+	if err != nil {
+		return err
+	}
+
+	rpaName := CDNReleasePlanAdmissionName(cfg.ApplicationName, soVersion.String(), ProdEnv)
+	rpaData := rpaCDNData{
+		rpaBaseData: rpaBaseData{
+			Name:       rpaName,
+			SOVersion:  soVersion,
+			Policy:     "registry-ocp-serverless-prod",
+			PipelineSA: "release-developer-portal",
+			Intention:  "production",
+		},
+		ApplicationName: cfg.ApplicationName,
+		Component:       component,
+		CDNEnv:          "production",
+	}
+	outputFilePath := filepath.Join(outputDir, fmt.Sprintf("%s.yaml", rpaName))
+	if err := executeCDNReleasePlanAdmissionTemplate(rpaData, outputFilePath); err != nil {
+		return fmt.Errorf("failed to execute CDN release plan admission template: %w", err)
+	}
+
+	rpaName = CDNReleasePlanAdmissionName(cfg.ApplicationName, soVersion.String(), StageEnv)
+	rpaData = rpaCDNData{
+		rpaBaseData: rpaBaseData{
+			Name:      rpaName,
+			SOVersion: soVersion,
+			// Stage deliberately runs the prod policy so CDN pushes get prod-grade validation.
+			Policy:     "registry-ocp-serverless-prod",
+			PipelineSA: "release-developer-portal-stage",
+			Intention:  "staging",
+		},
+		ApplicationName: cfg.ApplicationName,
+		Component: ComponentImageRepoRef{
+			ComponentName:   component.ComponentName,
+			ImageRepository: strings.ReplaceAll(component.ImageRepository, prodRegistryHost, stageRegistryHost),
+		},
+		CDNEnv: StageEnv,
+	}
+	outputFilePath = filepath.Join(outputDir, fmt.Sprintf("%s.yaml", rpaName))
+	if err := executeCDNReleasePlanAdmissionTemplate(rpaData, outputFilePath); err != nil {
+		return fmt.Errorf("failed to execute CDN release plan admission template: %w", err)
+	}
+
+	return nil
+}
+
+func cliArtifactsComponent(components []ComponentImageRepoRef) (ComponentImageRepoRef, error) {
+	for _, c := range components {
+		if strings.Contains(c.ComponentName, "client-cli-artifacts") {
+			return c, nil
+		}
+	}
+	return ComponentImageRepoRef{}, fmt.Errorf("could not find client CLI artifacts component in %d components", len(components))
+}
+
+func executeCDNReleasePlanAdmissionTemplate(data rpaCDNData, outputFilePath string) error {
+	funcs := template.FuncMap{
+		"sanitize": Sanitize,
+		"truncate": Truncate,
+		"replace":  replace,
+	}
+
+	rpaTemplate, err := template.New("releaseplanadmission-cdn.template.yaml").Delims("{{{", "}}}").Funcs(funcs).ParseFS(CDNReleasePlanAdmissionsTemplate, "*.yaml")
+	if err != nil {
+		return fmt.Errorf("failed to parse CDN RPA template: %w", err)
+	}
+
+	buf := &bytes.Buffer{}
+	if err := rpaTemplate.Execute(buf, data); err != nil {
+		return fmt.Errorf("failed to execute template for ReleasePlanAdmission: %w", err)
+	}
+	if err := os.WriteFile(outputFilePath, buf.Bytes(), 0777); err != nil {
+		return fmt.Errorf("failed to write ReleasPlanAdmission file %q: %w", outputFilePath, err)
+	}
+
+	return nil
+}
+
 func executeFBCReleasePlanAdmissionTemplate(data rpaFBCData, outputFilePath string) error {
 	funcs := template.FuncMap{
 		"sanitize": Sanitize,
@@ -1227,12 +1349,18 @@ func FBCReleasePlanAdmissionName(appName, soVersion, env string) string {
 	return Truncate(Sanitize(fmt.Sprintf("%s-%s-fbc-%s", appName, soVersion, env)))
 }
 
+func CDNReleasePlanAdmissionName(appName, soVersion, env string) string {
+	return Truncate(Sanitize(fmt.Sprintf("%s-%s-cdn-%s", appName, soVersion, env)))
+}
+
 type ReleasePlan struct {
 	Name                     string
 	ApplicationName          string
 	AutoRelease              string
 	ReleasePlanAdmissionName string
 	SOVersion                string
+	// SOMinorVersion is the major.minor of SOVersion, used in the product documentation URL.
+	SOMinorVersion string
 }
 
 func GenerateComponentsReleasePlans(resourceOutputPath string, appName string, soVersion string, planNameFunc releasePlanNameFunc, rpaNameFunc releasePlanNameFunc) error {
@@ -1265,6 +1393,60 @@ func GenerateComponentsReleasePlans(resourceOutputPath string, appName string, s
 		return fmt.Errorf("failed to execute release plan template: %w", err)
 	}
 
+	return nil
+}
+
+// GenerateCDNReleasePlans creates the ReleasePlans matching the CDN ReleasePlanAdmissions.
+// As for components, RP.name == RPA.name.
+func GenerateCDNReleasePlans(resourceOutputPath string, appName string, soVersion string) error {
+	outputDir := filepath.Join(resourceOutputPath, ReleasePlansDirName)
+	if err := os.MkdirAll(outputDir, 0777); err != nil {
+		return fmt.Errorf("failed to create release plan directory: %w", err)
+	}
+
+	semv, err := semver.New(soVersion)
+	if err != nil {
+		return fmt.Errorf("failed to parse SO version %q: %w", soVersion, err)
+	}
+	minorVersion := fmt.Sprintf("%d.%d", semv.Major, semv.Minor)
+
+	for _, env := range []string{ProdEnv, StageEnv} {
+		name := CDNReleasePlanAdmissionName(appName, soVersion, env)
+		data := ReleasePlan{
+			Name:            name,
+			ApplicationName: appName,
+			// Never ever flip this to true: CDN pushes are published artifacts.
+			AutoRelease:              "false",
+			ReleasePlanAdmissionName: name,
+			SOVersion:                soVersion,
+			SOMinorVersion:           minorVersion,
+		}
+		if err := executeCDNReleasePlanTemplate(data, filepath.Join(outputDir, fmt.Sprintf("%s.yaml", name))); err != nil {
+			return fmt.Errorf("failed to execute CDN release plan template: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func executeCDNReleasePlanTemplate(data ReleasePlan, outputFilePath string) error {
+	funcs := template.FuncMap{
+		"sanitize": Sanitize,
+		"truncate": Truncate,
+	}
+
+	tpl, err := template.New("releaseplan-cdn.template.yaml").Delims("{{{", "}}}").Funcs(funcs).ParseFS(CDNReleasePlanTemplate, "*.yaml")
+	if err != nil {
+		return fmt.Errorf("failed to parse CDN ReleasePlan template: %w", err)
+	}
+
+	buf := &bytes.Buffer{}
+	if err := tpl.Execute(buf, data); err != nil {
+		return fmt.Errorf("failed to execute template for ReleasePlan: %w", err)
+	}
+	if err := os.WriteFile(outputFilePath, buf.Bytes(), 0777); err != nil {
+		return fmt.Errorf("failed to write ReleasPlan file %q: %w", outputFilePath, err)
+	}
 	return nil
 }
 
