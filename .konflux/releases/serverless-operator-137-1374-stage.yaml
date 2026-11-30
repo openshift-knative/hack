@@ -1,7 +1,7 @@
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Release
 metadata:
-  name: serverless-operator-137-1374-stage-4
+  name: serverless-operator-137-1374-stage-5
 spec:
   snapshot: serverless-operator-137-override-snapshot-a9684ec5
   releasePlan: serverless-operator-137-1374-stage
@@ -9,14 +9,4 @@ spec:
     releaseNotes:
       references:
         - "https://docs.redhat.com/documentation/red_hat_openshift_serverless/"
-      type: "RHSA"
-      cves:  
-        - component: kn-ekb-dispatcher-117
-          key: CVE-2026-114938
-        - component: kn-ekb-receiver-117
-          key: CVE-2026-114938
-      issues:
-        fixed: 
-          - id: SRVCOM-5607
-            source: redhat.atlassian.net
-            public: true
+      type: "RHBA"
