@@ -1,0 +1,79 @@
+---
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ReleasePlanAdmission
+metadata:
+  labels:
+    release.appstudio.openshift.io/block-releases: "false"
+    pp.engineering.redhat.com/business-unit: application-developer
+  name: serverless-operator-137-1375-cdn-stage
+  namespace: rhtap-releng-tenant
+  annotations:
+    rhel_target: el9
+spec:
+  applications:
+    - serverless-operator-137
+  origin: ocp-serverless-tenant
+  policy: registry-ocp-serverless-prod
+  data:
+    releaseNotes:
+      product_id: [579]
+      product_name: "Red Hat Openshift Serverless"
+      product_version: "1.37.5"
+    mapping:
+      components:
+        - name: kn-client-cli-artifacts-117
+          repository: registry.stage.redhat.io/openshift-serverless-1/kn-client-cli-artifacts-rhel9
+          files:
+            - filename: kn-linux-amd64.tar.gz
+              source: releases/kn/linux_amd64/kn-linux-amd64.tar.gz
+              arch: amd64
+              os: linux
+            - filename: kn-linux-arm64.tar.gz
+              source: releases/kn/linux_arm64/kn-linux-arm64.tar.gz
+              arch: arm64
+              os: linux
+            - filename: kn-linux-ppc64le.tar.gz
+              source: releases/kn/linux_ppc64le/kn-linux-ppc64le.tar.gz
+              arch: ppc64le
+              os: linux
+            - filename: kn-linux-s390x.tar.gz
+              source: releases/kn/linux_s390x/kn-linux-s390x.tar.gz
+              arch: s390x
+              os: linux
+            - filename: kn-macos-amd64.tar.gz
+              source: releases/kn/macos_amd64/kn-macos-amd64.tar.gz
+              arch: amd64
+              os: darwin
+            - filename: kn-macos-arm64.tar.gz
+              source: releases/kn/macos_arm64/kn-macos-arm64.tar.gz
+              arch: arm64
+              os: darwin
+            - filename: kn-windows-amd64.tar.gz
+              source: releases/kn/windows/kn-windows-amd64.tar.gz
+              arch: amd64
+              os: windows
+          contentGateway:
+            productName: "Cloud: OpenShift Serverless"
+            productCode: "serverless"
+            productVersionName: "1.37.5"
+            contentType: "binary"
+            mirrorOpenshiftPush: true
+      defaults:
+        pushSourceContainer: true
+    cdn:
+      env: stage
+    intention: staging
+  pipeline:
+    serviceAccountName: release-developer-portal-stage
+    pipelineRef:
+      resolver: git
+      params:
+        - name: url
+          value: "https://github.com/konflux-ci/release-service-catalog.git"
+        - name: revision
+          value: production
+        - name: pathInRepo
+          value: "pipelines/managed/push-artifacts-to-cdn/push-artifacts-to-cdn.yaml"
+    timeouts:
+      pipeline: "10h0m0s"
+      tasks: "10h0m0s"
