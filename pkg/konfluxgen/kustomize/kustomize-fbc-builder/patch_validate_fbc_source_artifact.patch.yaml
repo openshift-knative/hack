@@ -1,0 +1,21 @@
+# validate-fbc 0.4 added a required SOURCE_ARTIFACT param (no default): its first
+# step is `use-trusted-artifact $(params.SOURCE_ARTIFACT)=/var/workdir/source`, needed
+# so image-mirror-set-path can be read from the repo. Same contract as fbc-fips-check-oci-ta.
+# MintMaker already bumped the task to 0.4 in serverless-operator and added the param,
+# but the upstream pipeline-fbc-builder bundle in quay.io/konflux-ci/tekton-catalog still
+# wires validate-fbc 0.3, so add the param here to match the task versions renovate bumps
+# to. Without it, regenerating .tekton/fbc-builder.yaml drops the param while
+# replaceTaskImagesFromExisting keeps the 0.4 bundle ref, and the PipelineRun fails
+# validation on the missing param.
+# JSON6902 ops instead of a strategic-merge patch: strategic merge relocates the
+# patched task/param to the front of their lists, while these ops append in place.
+# The `test` op guards against silent mispatching if the upstream pipeline sync
+# shifts the task indices -- kustomize build then fails loudly instead.
+- op: test
+  path: /spec/tasks/9/taskRef/params/0/value
+  value: validate-fbc
+- op: add
+  path: /spec/tasks/9/params/-
+  value:
+    name: SOURCE_ARTIFACT
+    value: $(tasks.prefetch-dependencies.results.SOURCE_ARTIFACT)
