@@ -142,6 +142,25 @@ type Config struct {
 	AdditionalComponentConfigs []TemplateConfig
 }
 
+// buildPlatformsOverride replaces the default `build-platforms` of push pipeline runs for
+// images whose name matches image, in every repository and branch. Pull request pipeline
+// runs always build on linux/x86_64 only and are not affected.
+type buildPlatformsOverride struct {
+	// image is matched against the ci-operator image name (`to`).
+	image *regexp.Regexp
+	// platforms is the full `build-platforms` list to use, replacing the default one.
+	platforms []string
+}
+
+// buildPlatformsOverrides is applied to every generated push pipeline run, first match wins.
+var buildPlatformsOverrides = []buildPlatformsOverride{
+	{
+		// The kn CLI artifacts image needs a bigger arm64 host than the default one.
+		image:     regexp.MustCompile(`^kn-client-cli-artifacts$`),
+		platforms: []string{"linux/x86_64", "linux-d160-m2xlarge/arm64", "linux/ppc64le", "linux/s390x"},
+	},
+}
+
 type PrefetchDeps struct {
 	/*
 		Example: '[{ "type": "rpm" }, {"type": "gomod", "path": "."}]'
@@ -364,6 +383,14 @@ func Generate(cfg Config) error {
 				pipeline = BundleBuild
 			}
 
+			var buildPlatforms []string
+			for _, o := range buildPlatformsOverrides {
+				if o.image.MatchString(string(ib.To)) {
+					buildPlatforms = o.platforms
+					break
+				}
+			}
+
 			dockerfilePath := ib.ProjectDirectoryImageBuildInputs.DockerfilePath
 			isJavaImage := false
 			for _, r := range javaImages {
@@ -448,6 +475,7 @@ func Generate(cfg Config) error {
 				BuildArgs:      cfg.BuildArgs,
 				PrefetchDeps:   prefetchDeps,
 				DockerfilePath: dockerfilePath,
+				BuildPlatforms: buildPlatforms,
 
 				PipelineRunAnnotations: cfg.PipelineRunAnnotationsFunc(c.ReleaseBuildConfiguration, ib),
 			}
@@ -765,6 +793,9 @@ type DockerfileApplicationConfig struct {
 
 	Tags      []string
 	BuildArgs []string
+
+	// BuildPlatforms, when set, replaces the default `build-platforms` of push pipeline runs.
+	BuildPlatforms []string
 
 	PrefetchDeps PrefetchDeps
 

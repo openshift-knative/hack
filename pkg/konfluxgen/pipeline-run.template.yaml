@@ -59,7 +59,11 @@ spec:
       value: quay.io/redhat-user-workloads/ocp-serverless-tenant/{{{ truncate ( sanitize .ApplicationName ) }}}/{{{ truncate ( sanitize .ProjectDirectoryImageBuildStepConfiguration.To ) }}}:{{revision}}
     - name: build-platforms
       value:
-      {{{- if eq .Pipeline "bundle-build" }}}
+      {{{- if gt (len .BuildPlatforms) 0 }}}
+      {{{- range $platform := .BuildPlatforms }}}
+        - {{{ $platform }}}
+      {{{- end }}}
+      {{{- else if eq .Pipeline "bundle-build" }}}
         - linux/x86_64
       {{{- else }}}
         - linux/x86_64
