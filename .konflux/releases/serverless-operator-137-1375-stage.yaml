@@ -10,3 +10,11 @@ spec:
       references:
         - "https://docs.redhat.com/documentation/red_hat_openshift_serverless/"
       type: "RHSA"
+      cves:
+        - key: "CVE-2026-154227"
+          component: "serverless-kn-operator-137"
+      issues:
+        fixed:
+          - id: "SRVCOM-5801"
+            source: "redhat.atlassian.net"
+            public: true
