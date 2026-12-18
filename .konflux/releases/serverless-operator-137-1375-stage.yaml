@@ -1,9 +1,9 @@
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Release
 metadata:
-  name: serverless-operator-137-1375-stage
+  name: serverless-operator-137-1375-stage-2
 spec:
-  snapshot: serverless-operator-137-override-snapshot-fde1a9ef
+  snapshot: serverless-operator-137-override-snapshot-a93c28e9
   releasePlan: serverless-operator-137-1375-stage
   data:
     releaseNotes:
