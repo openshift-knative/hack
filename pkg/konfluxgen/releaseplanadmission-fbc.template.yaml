@@ -28,8 +28,8 @@ spec:
       fromIndex: "{{{ .FromIndex }}}"
       targetIndex: "{{{ .TargetIndex }}}"
       publishingCredentials: "{{{ .PublishingCredentials }}}"
-      requestTimeoutSeconds: 1500
-      buildTimeoutSeconds: 1500
+      requestTimeoutSeconds: 7200
+      buildTimeoutSeconds: 7200
       allowedPackages: [serverless-operator]
     sign:
       configMapName: {{{ .SignCMName }}}
