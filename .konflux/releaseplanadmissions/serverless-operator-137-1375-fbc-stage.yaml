@@ -35,8 +35,8 @@ spec:
       fromIndex: "registry-proxy.engineering.redhat.com/rh-osbs/iib-pub-pending:{{ OCP_VERSION }}"
       targetIndex: ""
       publishingCredentials: "staged-index-fbc-publishing-credentials"
-      requestTimeoutSeconds: 1500
-      buildTimeoutSeconds: 1500
+      requestTimeoutSeconds: 7200
+      buildTimeoutSeconds: 7200
       allowedPackages: [serverless-operator]
     sign:
       configMapName: hacbs-signing-pipeline-config-staging-redhatrelease2
