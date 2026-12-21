@@ -3,64 +3,337 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Serverless Build Status</title>
-<style>
-    body { font-family: "Segoe UI", Roboto, sans-serif; background-color: #f9fafb; margin: 20px; }
-    #build-status-table { width: 100%; border-collapse: collapse; }
-    #build-status-table th, #build-status-table td { padding: 6px; text-align: left; }
-    #build-status-table thead { position: sticky; top: 0; background: #f1f1f1; z-index: 2; }
-    .success-row { background-color: #cbe5d1 !important; }
-    .failure-row { background-color: #e3babe !important; }
-    .rebuild-needed { background-color: #fff3cd !important; }
-    button { cursor: pointer; background: #4596ed; border: none; color: white; border-radius: 10px; padding: 10px 15px; font-size: 14px; margin-right: 15px; transition: 0.2s; min-width: 100px; }
-    button:hover { background: #046cda; background: #0056b3; }
-    #controls { margin-bottom: 15px; }
-    input[type="password"], input[type="text"] { padding: 5px; border: 1px solid #ccc; border-radius: 4px; }
-</style>
+<title>Serverless Konflux Build Status</title>
 <link rel="stylesheet" href="https://cdn.datatables.net/2.1.8/css/dataTables.dataTables.css" />
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1: #ffffff;
+    --page: #f9f9f9;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --baseline: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --good: #0aac23;
+    --warning: #fbb315;
+    --serious: #f18a59;
+    --critical: #dc3c3d;
+    --running: #257de0;
+    --accent: #257de0;
+    --accent-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-1: #191919;
+      --page: #0b0b0b;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #303030;
+      --baseline: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --running: #338ced;
+      --accent: #338ced;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --page: #0b0b0b;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --baseline: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --running: #338ced;
+    --accent: #338ced;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+    margin: 0;
+    padding: 24px;
+    font-size: 14px;
+  }
+  .wrap { max-width: 1800px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 20px; font-size: 13px; }
+
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+
+  /* ---- controls ---- */
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+  .field .hint { font-size: 11px; color: var(--text-secondary); }
+  .controls-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .controls-grid .field { min-width: 240px; flex: 1 1 240px; }
+  input[type="password"], input[type="text"], select {
+    padding: 8px 10px;
+    border: 1px solid var(--baseline);
+    border-radius: 6px;
+    background: var(--surface-1);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    width: 100%;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  button {
+    cursor: pointer;
+    background: var(--accent);
+    border: 1px solid transparent;
+    color: var(--accent-ink);
+    border-radius: 6px;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  button:hover:not(:disabled) { filter: brightness(0.92); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary {
+    background: var(--surface-1);
+    color: var(--text-primary);
+    border-color: var(--baseline);
+  }
+  button.tiny { padding: 3px 9px; font-size: 12px; }
+  button.danger:not(:disabled) { border-color: var(--critical); color: var(--critical); }
+  .checkbox { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+  .checkbox input { width: auto; }
+  .spacer { flex: 1; }
+  .meta { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+  /* ---- stat tiles ---- */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .tile {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+  }
+  .tile:hover { border-color: var(--baseline); background: var(--surface-1); filter: none; }
+  .tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .tile .tile-label { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+  .tile .tile-value { font-size: 26px; font-weight: 600; margin-top: 2px; line-height: 1.1; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+
+  /* ---- task outcome bar: one whole (the task list) split into outcomes ---- */
+  .tasks { min-width: 132px; }
+  .taskbar { display: flex; gap: 2px; height: 6px; }
+  .taskbar span { border-radius: 3px; display: block; }
+  .tasks-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 4px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .tasks-pending { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+  /* ---- arch chips ---- */
+  .arch { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; }
+  .chip {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: color-mix(in oklab, var(--chip-color) 16%, var(--surface-1));
+    color: var(--text-primary);
+    white-space: nowrap;
+    cursor: default;
+  }
+  .chip::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--chip-color); margin-right: 5px; vertical-align: 1px; }
+  .chip.pending { --chip-color: var(--baseline); color: var(--text-secondary); }
+  .arch-none { color: var(--text-secondary); font-size: 12px; }
+
+  /* ---- status pill ---- */
+  .pill { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .pill .dot { background: var(--pill-color); }
+
+  /* ---- table ---- */
+  table.dataTable { border-collapse: separate !important; border-spacing: 0; font-size: 13px; }
+  table.dataTable thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--baseline) !important;
+    font-size: 12px; color: var(--text-secondary); font-weight: 600;
+    white-space: nowrap;
+  }
+  table.dataTable tbody td {
+    padding: 7px 10px !important;
+    border-bottom: 1px solid var(--grid) !important;
+    vertical-align: middle;
+  }
+  table.dataTable tbody tr { background: var(--surface-1); }
+  tr.row-good    td:first-child { box-shadow: inset 3px 0 0 var(--good); }
+  tr.row-critical td:first-child { box-shadow: inset 3px 0 0 var(--critical); }
+  tr.row-warning td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+  tr.row-running td:first-child { box-shadow: inset 3px 0 0 var(--running); }
+  tr.row-critical { background: color-mix(in oklab, var(--critical) 6%, var(--surface-1)); }
+  tr.row-stale    { background: color-mix(in oklab, var(--warning) 9%, var(--surface-1)); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .muted { color: var(--text-secondary); }
+  a { color: var(--accent); }
+  .actions { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+
+  /* ---- failure clusters ---- */
+  .cluster-head { margin-bottom: 10px; font-size: 13px; }
+  .cluster {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; text-align: left;
+    padding: 8px 10px; margin-bottom: 4px;
+    background: var(--surface-1); color: inherit; font: inherit;
+    border: 1px solid var(--border); border-radius: 7px; cursor: pointer;
+  }
+  .cluster[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .cluster-bar { height: 6px; border-radius: 3px; background: var(--critical); flex: none; min-width: 3px; }
+  .cluster-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; flex: none; }
+  .cluster-count { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .tag {
+    font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+    padding: 1px 5px; border-radius: 3px; border: 1px solid var(--border);
+    color: var(--text-secondary); white-space: nowrap;
+  }
+  .tag.policy { color: var(--serious); border-color: color-mix(in oklab, var(--serious) 45%, transparent); }
+  .tag.new { color: var(--critical); border-color: color-mix(in oklab, var(--critical) 45%, transparent); }
+  td.select-col, th.select-col { width: 28px; padding-right: 0 !important; }
+  td.select-col input, th.select-col input { cursor: pointer; margin: 0; }
+
+  .banner { border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; border: 1px solid; }
+  .banner.err { border-color: var(--critical); background: color-mix(in oklab, var(--critical) 10%, var(--surface-1)); }
+  .banner.warn { border-color: var(--warning); background: color-mix(in oklab, var(--warning) 14%, var(--surface-1)); }
+  .banner ul { margin: 6px 0 0; padding-left: 18px; }
+  .legend { font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+  .legend code { background: color-mix(in oklab, var(--text-secondary) 12%, var(--surface-1)); padding: 1px 4px; border-radius: 3px; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
 </head>
 <body>
-<div>
-    <h1>Release Build Status</h1>
-    <div id="controls">
-        <table>
-            <tr>
-                <td><label for="pat">Personal Access Token</label></td>
-                <td>
-                    <input type="password" id="pat"/>
-                    (Create a fine-grained token without permissions for public repos
-                    <a href="https://github.com/settings/tokens" target="_blank">here</a>)
-                </td>
-            </tr>
-            <tr>
-                <td><label for="branches">Branches</label></td>
-                <td>
-                    <input type="text" id="branches" placeholder="release-1.37, release-v1.17"/>
-                    (Comma separated list e.g. <code>release-1.37,release-v1.17</code>)
-                </td>
-            </tr>
-        </table>
-        <br/>
-        <button id="trigger">Run</button>
-        <button id="rebuild-all">🔁 Rebuild All (Needed)</button>
+<div class="wrap">
+  <h1>Serverless Konflux Build Status</h1>
+  <p class="sub">Konflux pipeline runs across release branches, with task-level outcomes and per-architecture build results.</p>
+
+  <div id="banners"></div>
+
+  <div class="card">
+    <div class="controls-grid">
+      <div class="field">
+        <label for="pat">GitHub personal access token</label>
+        <!-- "new-password" plus the manager-specific opt-outs: browsers ignore
+             autocomplete="off" on password fields and will happily autofill a
+             saved github.com account password over the token. -->
+        <input type="password" id="pat" name="konflux-token" placeholder="github_pat_..."
+               autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false"
+               data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"/>
+        <span class="hint" id="token-state"></span>
+        <span class="hint">Required &mdash; this page makes well over 60 API calls.
+          Most reliable source: <code>gh auth token | pbcopy</code>, then paste.
+          Otherwise <a href="https://github.com/settings/tokens" target="_blank" rel="noopener">create a fine-grained token</a>
+          (own account as owner, no permissions needed for public repos).</span>
+      </div>
+      <div class="field">
+        <label for="branches">Branches</label>
+        <input type="text" id="branches" placeholder="release-1.37, release-1.38"/>
+        <span class="hint">Comma separated. Empty = every branch except <code>release-next</code>.</span>
+      </div>
+      <div class="field" style="max-width:170px;min-width:150px;flex:0 0 auto;">
+        <label for="refresh">Auto refresh</label>
+        <select id="refresh">
+          <option value="0" selected>Off</option>
+          <option value="60">Every 1 min</option>
+          <option value="300">Every 5 min</option>
+          <option value="900">Every 15 min</option>
+        </select>
+      </div>
+      <div class="field" style="max-width:210px;min-width:190px;flex:0 0 auto;">
+        <label for="depth">Find last green commit</label>
+        <select id="depth">
+          <option value="0" selected>Off (head commit only)</option>
+          <option value="5">Walk back 5 commits</option>
+          <option value="10">Walk back 10 commits</option>
+          <option value="20">Walk back 20 commits</option>
+        </select>
+        <span class="hint">Costs roughly <em>depth</em> extra API calls per affected branch.</span>
+      </div>
     </div>
 
-    <table id="build-status-table">
-        <thead>
-        <tr>
-            <th>Branch</th>
-            <th>Repository</th>
-            <th>Run Name</th>
-            <th>Status</th>
-            <th>Started</th>
-            <th>Trigger Retest</th>
-            <th>Run</th>
-            <th>Latest Commit</th>
-            <th>Last Success Commit</th>
-            <th>Rebuild Needed</th>
-        </tr>
-        </thead>
-    </table>
+    <div class="btn-row">
+      <button id="trigger">Run</button>
+      <button id="test-token" class="secondary" title="Check the token against GitHub without loading anything else">Test token</button>
+      <button id="retest-selected" class="secondary danger" disabled
+              title="Retest the rows you have ticked">Retest selected</button>
+      <button id="retest-failed" class="secondary danger" disabled
+              title="Retest every failed run currently visible in the table">Retest failed</button>
+      <button id="rebuild-all" class="secondary" disabled
+              title="Retest every visible component with no successful run on its head commit">Retest stale</button>
+      <label class="checkbox"><input type="checkbox" id="remember-pat"/> Remember token for this tab</label>
+      <span class="spacer"></span>
+      <span class="meta" id="ratelimit"></span>
+      <span class="meta" id="lastrun"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="tiles" id="tiles"></div>
+  </div>
+
+  <div class="card" id="clusters-card" hidden>
+    <div class="cluster-head">
+      <strong>Failure clusters</strong>
+      <span class="muted">&mdash; one failing task, many components. Fixing the task beats retesting the rows.</span>
+    </div>
+    <div id="clusters"></div>
+  </div>
+
+  <div class="card">
+    <table id="build-status-table" style="width:100%"></table>
+  </div>
+
+  <div class="card legend">
+    <strong>Reading this table.</strong>
+    <ul style="margin:6px 0 0;padding-left:18px;">
+      <li><strong>Tasks</strong> &mdash; the Tekton task outcomes Konflux writes into the finished check run
+        (<em>n of m succeeded</em>, with failed and skipped counts). Hover for the full task list, or the names of
+        the failed tasks. Konflux publishes no task data while a run is in flight, so a running build shows only its
+        elapsed time &mdash; there is no completion percentage to report, and this page does not invent one.</li>
+      <li><strong>Arch</strong> &mdash; each <code>build-images</code> task instance is one platform of the Tekton
+        matrix. Counts are exact. Platform <em>names</em> are mapped from the order declared in
+        <code>pkg/konfluxgen/pipeline-run.template.yaml</code> (x86_64, arm64, ppc64le, s390x); the check run does not
+        label the instances, so treat a name as indicative and open the run to confirm which arch failed.</li>
+      <li><strong>Rebuild needed</strong> &mdash; no successful run and nothing in flight for that component on the
+        current head commit. Scoped per component, so one green component cannot mask a red one.</li>
+      <li><strong>Last green</strong> &mdash; empty unless you pick a depth in <em>Find last green commit</em>, which
+        walks back through history for the broken components only. <code>&minus;3</code> means the last successful
+        build was three commits before head.</li>
+      <li><strong>Failure clusters</strong> &mdash; broken runs grouped by the task that failed. One red task across
+        eleven components is one problem; retesting eleven rows will not fix it. Click a cluster to narrow the table.</li>
+      <li><strong><span class="tag policy">policy</span></strong> &mdash; every failed task in that run judges the
+        commit (SAST, FIPS, Conforma, FBC validation) rather than the build infrastructure, so a retest will reach the
+        same verdict. A heuristic based on task names, not a guarantee.</li>
+      <li><strong><span class="tag new">new</span></strong> &mdash; this component was green the last time you loaded
+        the page in this browser. The comparison lives in <code>localStorage</code>; it is per-browser, not shared.</li>
+    </ul>
+  </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js" crossorigin="anonymous"></script>
@@ -68,161 +341,1149 @@
 <script src="https://cdn.datatables.net/2.1.8/js/dataTables.js"></script>
 
 <script>
-const baseConfigURL = 'https://raw.githubusercontent.com/openshift-knative/hack/refs/heads/main/config';
+"use strict";
 
-document.getElementById('trigger').addEventListener('click', loadBuildData);
-document.getElementById('rebuild-all').addEventListener('click', rebuildAll);
+const BASE_CONFIG_URL = 'https://raw.githubusercontent.com/openshift-knative/hack/refs/heads/main/config';
+const CONFIGS = [
+  'serverless-operator', 'serving', 'eventing', 'eventing-kafka-broker', 'eventing-istio',
+  'eventing-integrations', 'client', 'kn-plugin-event', 'kn-plugin-func',
+  'serving-net-istio', 'serving-net-kourier', 'backstage-plugins',
+];
+
+// Declared in pkg/konfluxgen/pipeline-run.template.yaml. Matrix instances come back
+// unlabelled, so index -> platform is positional and therefore best-effort.
+const PLATFORMS = ['x86_64', 'arm64', 'ppc64le', 's390x'];
+const CONCURRENCY = 8;
+// Pipelines-as-Code names its PipelineRuns this way; only these answer to /retest.
+const PAC_RUN = /-on-(push|pull-request)$/;
+
+// Tasks that judge the CONTENT of the commit rather than the health of the
+// build infrastructure. If every failed task in a run is one of these, running
+// it again will reach the same verdict - the commit has to change instead.
+// A heuristic, and labelled as one in the UI.
+const POLICY_TASKS = [
+  /^sast-/, /fips-check/, /^clamav-scan$/, /^roxctl-scan$/,
+  /^deprecated-base-image-check$/, /^validate-fbc$/, /^rpms-signature-scan$/,
+  /^coverity/, /^check-snyk/,
+];
+const taskKind = name => POLICY_TASKS.some(re => re.test(name)) ? 'policy' : 'build';
+
+// Snapshot of the previous visit, so a component that was green last time and is
+// red now can be called out as a NEW break rather than lost among old ones.
+const PREV_KEY = 'konflux-dashboard-prev-v1';
+
+let rows = [];              // current table rows, indexed by the buttons
+let table = null;
+let refreshTimer = null;
+let rateLimit = {};
+let activeFilter = null;
+let activeCluster = null;    // failing task name the table is narrowed to
+let clusters = [];
+// Once GitHub rejects the credential, every remaining call will be rejected too.
+// Firing a hundred of them produces a hundred identical errors and teaches the
+// user nothing, so the first 401 stops the run.
+let authFailure = null;
+class AuthError extends Error {}
+
+/* ------------------------------------------------------------------ utils */
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function fmtDur(ms) {
+  if (ms == null || !isFinite(ms) || ms < 0) return '';
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+function fmtAgo(ms) {
+  const d = Date.now() - ms;
+  if (d < 60000) return 'just now';
+  return `${fmtDur(d)} ago`;
+}
+
+async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+/* ----------------------------------------------------- previous-visit state */
+
+function loadSnapshot() {
+  try { return JSON.parse(localStorage.getItem(PREV_KEY)) || {}; } catch { return {}; }
+}
+
+// Only completed runs are recorded. An in-flight run must not overwrite the last
+// known verdict, or every refresh mid-build would erase the regression history.
+function saveSnapshot(currentRows) {
+  const prev = loadSnapshot();
+  for (const r of currentRows) {
+    if (r.tone === 'running' || r.tone === 'idle') continue;
+    prev[r.key] = { conclusion: r.tone === 'good' ? 'success' : 'failure', sha: r.commitSha };
+  }
+  try { localStorage.setItem(PREV_KEY, JSON.stringify(prev)); } catch { /* quota */ }
+}
+
+/* ------------------------------------------------- check-run output parsing */
+
+// Pipelines-as-Code renders a "Task Statuses" table into output.text when a run
+// finishes. Rows look like:
+//   <tr><td>🟢 Succeeded</td><td>4 seconds</td><td>\n\n[init](https://.../logs/init)\n\n</td></tr>
+function parseTaskTable(text) {
+  if (!text || text.indexOf('Task Statuses') === -1) return null;
+  const tasks = [];
+  const rowRe = /<tr>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td>([\s\S]*?)<\/td>\s*<\/tr>/g;
+  let m;
+  while ((m = rowRe.exec(text)) !== null) {
+    const link = /\[([^\]]+)\]\(([^)\s]+)/.exec(m[3]);
+    if (!link) continue;
+    tasks.push({ status: m[1].trim(), duration: m[2].trim(), name: link[1], url: link[2] });
+  }
+  return tasks.length ? tasks : null;
+}
+
+function taskState(s) {
+  if (/succeed/i.test(s)) return 'success';
+  if (/fail|error/i.test(s)) return 'failure';
+  if (/skip|cancel/i.test(s)) return 'skipped';
+  if (/running|progress|started/i.test(s)) return 'running';
+  return 'other';
+}
+
+const TONE_VAR = {
+  good: 'var(--good)', critical: 'var(--critical)', warning: 'var(--warning)',
+  serious: 'var(--serious)', running: 'var(--running)', idle: 'var(--baseline)',
+};
+
+function conclusionTone(run) {
+  if (run.status !== 'completed') return run.status === 'queued' ? 'idle' : 'running';
+  switch (run.conclusion) {
+    case 'success': return 'good';
+    case 'failure': case 'timed_out': case 'startup_failure': return 'critical';
+    case 'action_required': return 'serious';
+    default: return 'warning'; // neutral, cancelled, skipped, stale
+  }
+}
+
+// Konflux only publishes its task table once a run finishes, so this reports
+// counts for finished runs and nothing but elapsed time for runs in flight.
+// No completion forecast is attempted: the API does not expose one.
+function buildTasks(run) {
+  const started = run.started_at ? Date.parse(run.started_at) : null;
+  const tasks = parseTaskTable(run.output?.text);
+
+  if (run.status !== 'completed') {
+    return {
+      tasks: null, total: 0, ok: 0, bad: 0, skip: 0, sort: -1,
+      label: started ? `${run.status === 'queued' ? 'queued' : 'running'} · ${fmtDur(Date.now() - started)}` : run.status,
+      title: 'Konflux does not report task progress until the run completes.',
+    };
+  }
+
+  const done = Date.parse(run.completed_at || run.started_at);
+  const ran = started && done ? done - started : null;
+  if (!tasks) {
+    return {
+      tasks: null, total: 0, ok: 0, bad: 0, skip: 0, sort: 0,
+      label: `${run.conclusion || 'completed'}${ran ? ` · ${fmtDur(ran)}` : ''}`,
+      title: 'This check run published no task table.',
+    };
+  }
+
+  const ok = tasks.filter(t => taskState(t.status) === 'success').length;
+  const bad = tasks.filter(t => taskState(t.status) === 'failure').length;
+  const skip = tasks.filter(t => taskState(t.status) === 'skipped').length;
+  const parts = [`${ok}/${tasks.length} tasks`];
+  if (bad) parts.push(`${bad} failed`);
+  if (skip) parts.push(`${skip} skipped`);
+  if (ran) parts.push(fmtDur(ran));
+
+  const failed = tasks.filter(t => taskState(t.status) === 'failure').map(t => t.name);
+  return {
+    tasks, total: tasks.length, ok, bad, skip,
+    sort: bad ? 1000 + bad : ok,
+    label: parts.join(' · '),
+    title: failed.length
+      ? `Failed tasks: ${failed.join(', ')}`
+      : tasks.map(t => `${t.name} (${t.duration})`).join('\n'),
+  };
+}
+
+function buildArch(run, tasks) {
+  const builds = tasks ? tasks.filter(t => t.name === 'build-images') : [];
+  if (!builds.length) {
+    // Finished, or not a build pipeline at all (Conforma "-ec" runs do not build
+    // images) - show nothing rather than a misleading set of pending chips.
+    if (run.status === 'completed' || !/-on-(push|pull-request)$/.test(run.name.trim())) {
+      return { count: 0, expected: 0, chips: [] };
+    }
+    const expected = /-bundle-|-bundle$/.test(run.name) ? 1 : 4;
+    return {
+      count: 0, expected,
+      chips: PLATFORMS.slice(0, expected).map(p => ({ platform: p, state: 'pending', duration: '' })),
+    };
+  }
+  const names = builds.length === 4 ? PLATFORMS
+    : builds.length === 1 ? ['x86_64']
+    : builds.map((_, i) => `#${i + 1}`);
+  return {
+    count: builds.length,
+    expected: builds.length,
+    chips: builds.map((t, i) => ({
+      platform: names[i], state: taskState(t.status), duration: t.duration, url: t.url,
+    })),
+  };
+}
+
+/* --------------------------------------------------------------- rendering */
+
+// A segmented bar of actual task outcomes - never a forecast. Runs still in
+// flight get no bar at all, because there is nothing to draw.
+function renderTasks(t) {
+  if (!t.total) {
+    return `<span class="tasks-pending" title="${esc(t.title)}">${esc(t.label)}</span>`;
+  }
+  const seg = (n, color) => n
+    ? `<span style="flex:${n};background:${color}"></span>` : '';
+  return `<div class="tasks" title="${esc(t.title)}">
+    <div class="taskbar" role="img" aria-label="${esc(t.label)}">
+      ${seg(t.ok, 'var(--good)')}${seg(t.bad, 'var(--critical)')}${seg(t.skip, 'var(--warning)')}${seg(t.total - t.ok - t.bad - t.skip, 'var(--baseline)')}
+    </div>
+    <div class="tasks-label">${esc(t.label)}</div>
+  </div>`;
+}
+
+const CHIP_TONE = { success: 'var(--good)', failure: 'var(--critical)', skipped: 'var(--warning)', running: 'var(--running)', pending: 'var(--baseline)', other: 'var(--baseline)' };
+
+function renderArch(a) {
+  if (!a.chips.length) return '<span class="arch-none">&mdash;</span>';
+  const chips = a.chips.map(c => {
+    const tip = c.state === 'pending'
+      ? `${c.platform}: expected, not reported until the run finishes`
+      : `${c.platform}: ${c.state}${c.duration ? ` in ${c.duration}` : ''} (position-mapped)`;
+    return `<span class="chip${c.state === 'pending' ? ' pending' : ''}" style="--chip-color:${CHIP_TONE[c.state] || CHIP_TONE.other}" title="${esc(tip)}">${esc(c.platform)}</span>`;
+  }).join('');
+  return `<div class="arch">${chips}</div>`;
+}
+
+function renderStatus(r) {
+  const label = r.statusText;
+  return `<span class="pill" style="--pill-color:${TONE_VAR[r.tone]}"><span class="dot"></span>${esc(label)}</span>`;
+}
+
+// One root cause usually fails every repo identically. Collapsing by message
+// keeps the cause readable instead of burying it under forty copies of itself.
+function groupErrors(errors) {
+  const byMessage = new Map();
+  for (const e of errors) {
+    const at = e.indexOf(': ');
+    const where = at === -1 ? '' : e.slice(0, at);
+    const msg = at === -1 ? e : e.slice(at + 2);
+    if (!byMessage.has(msg)) byMessage.set(msg, []);
+    byMessage.get(msg).push(where);
+  }
+  return [...byMessage.entries()]
+    .map(([message, where]) => ({ message, where: where.filter(Boolean), count: where.length }))
+    .sort((a, b) => b.count - a.count);
+}
+
+function renderErrors(errors) {
+  const groups = groupErrors(errors);
+  const items = groups.map(g => {
+    const where = g.where.length > 3
+      ? `${g.where.slice(0, 3).join(', ')} and ${g.where.length - 3} more`
+      : g.where.join(', ');
+    return `<li>${esc(g.message)}${g.count > 1 ? ` <strong>(×${g.count})</strong>` : ''}` +
+           `${where ? `<br><span class="muted">${esc(where)}</span>` : ''}</li>`;
+  });
+  return `<strong>${errors.length} request(s) failed, ${groups.length} distinct cause(s).</strong><ul>${items.join('')}</ul>`;
+}
+
+function banner(kind, html) {
+  document.getElementById('banners').insertAdjacentHTML('beforeend', `<div class="banner ${kind}">${html}</div>`);
+}
+
+function renderTiles() {
+  const n = sel => rows.filter(sel).length;
+  const stats = [
+    { key: null, label: 'Total runs', color: 'var(--text-secondary)', value: rows.length },
+    { key: 'good', label: 'Succeeded', color: 'var(--good)', value: n(r => r.tone === 'good') },
+    { key: 'critical', label: 'Failed', color: 'var(--critical)', value: n(r => r.tone === 'critical') },
+    { key: 'running', label: 'Running', color: 'var(--running)', value: n(r => r.tone === 'running') },
+    { key: 'warning', label: 'Other', color: 'var(--warning)', value: n(r => r.tone === 'warning' || r.tone === 'serious' || r.tone === 'idle') },
+    { key: 'newfail', label: 'New failures', color: 'var(--critical)', value: n(r => r.isNewFailure) },
+    { key: 'stale', label: 'Rebuild needed', color: 'var(--warning)', value: n(r => r.rebuildNeeded) },
+    { key: 'archfail', label: 'Arch failures', color: 'var(--critical)', value: n(r => r.arch.chips.some(c => c.state === 'failure')) },
+  ];
+  document.getElementById('tiles').innerHTML = stats.map(s => `
+    <button class="tile" type="button" data-filter="${s.key ?? ''}" aria-pressed="${activeFilter === s.key}">
+      <span class="tile-label"><span class="dot" style="background:${s.color}"></span>${esc(s.label)}</span>
+      <span class="tile-value">${s.value}</span>
+    </button>`).join('');
+}
+
+/* ------------------------------------------------------------ github layer */
+
+// Tokens get pasted with quotes around them, a leading "Bearer ", or a line
+// break picked up from a terminal. Every one of those yields 401 with no clue
+// as to why, so normalise and say what was changed.
+// GitHub's documented token formats. Lengths are minimums, so a longer future
+// token still matches; the minimum is what stops the literal word
+// "github_pat_" in a sentence from being mistaken for a credential.
+const TOKEN_PATTERN = /(github_pat_[A-Za-z0-9_]{22,}|gh[pousr]_[A-Za-z0-9]{36,})/;
+
+// Rather than demand a clean paste, find the token inside whatever arrived - a
+// quoted value, a curl command, a line copied out of a doc or a chat message.
+// Extraction is strictly more robust than validation: there is no way to paste
+// "too much" as long as a token is somewhere in it.
+function readToken() {
+  const raw = document.getElementById('pat').value;
+  const trimmed = raw.trim();
+  if (!trimmed) return { token: '', notes: [], found: 'empty', rawLength: 0, debris: [] };
+
+  const match = trimmed.match(TOKEN_PATTERN);
+  if (match) {
+    const token = match[1];
+    const notes = trimmed === token
+      ? []
+      : [`found the token inside ${trimmed.length} characters of pasted text and used just the token`];
+    return { token, notes, found: 'extracted', rawLength: trimmed.length, debris: [] };
+  }
+
+  // No known prefix. It may still be a valid token of a shape GitHub has not
+  // documented, but only if the whole field is already token-legal characters.
+  if (/^[A-Za-z0-9_]+$/.test(trimmed)) {
+    return { token: trimmed, notes: [], found: 'verbatim', rawLength: trimmed.length, debris: [] };
+  }
+
+  // Nothing usable. Never guess by deleting characters - that invents a string
+  // the user never had and turns into an inexplicable 401 later.
+  return { token: '', notes: [], found: 'none', rawLength: trimmed.length, debris: describeDebris(trimmed) };
+}
+
+// Names the KINDS of characters present, never their values - enough to tell
+// "one invisible character" from "you pasted a whole command line".
+function describeDebris(raw) {
+  const INVISIBLE = /[ ​-‏⁠﻿]/;
+  const KNOWN = /[ \r\n\t"'‘’“” ​-‏⁠﻿]/;
+  const n = re => (raw.match(re) || []).length;
+  const out = [];
+  const add = (count, label) => { if (count) out.push(`${count} ${label}${count === 1 ? '' : 's'}`); };
+  add(n(/ /g), 'space');
+  add(n(/[\r\n]/g), 'line break');
+  add(n(/\t/g), 'tab');
+  add(n(/["'‘’“”]/g), 'quote character');
+  add(n(new RegExp(INVISIBLE.source, 'g')), 'invisible character');
+  add((raw.match(/[^A-Za-z0-9_]/g) || []).filter(ch => !KNOWN.test(ch)).length, 'other symbol');
+  return out;
+}
+
+// Silent repair is fine for a stray invisible character. It is actively harmful
+// for a paste that was never a bare token - deleting ten characters invents a
+// string the user never had, and the resulting 401 blames the wrong thing.
+function blockingTokenProblem() {
+  const { found, rawLength, debris } = readToken();
+  if (found === 'empty') return null;                 // anonymous is allowed
+  if (found === 'extracted' || found === 'verbatim') return null;
+
+  return `No GitHub token could be found anywhere in the ${rawLength} characters in that field` +
+    (debris.length ? ` (it contains ${debris.join(', ')})` : '') + `.
+    A token looks like <code>ghp_</code> followed by 36 characters, or <code>github_pat_</code>
+    followed by about 80. <strong>Nothing was sent.</strong>`;
+}
+
+// Describes the SHAPE of the token, never its value - enough to spot a
+// truncated paste or an autofilled account password without leaking anything.
+function describeToken(t) {
+  if (!t) return { text: 'the field is empty', bad: true };
+  if (t.startsWith('github_pat_')) {
+    const short = t.length < 80;
+    return { text: `fine-grained token, ${t.length} characters${short ? ' — that looks TRUNCATED, they are normally ~93' : ''}`, bad: short };
+  }
+  if (t.startsWith('ghp_')) {
+    const wrong = t.length !== 40;
+    return { text: `classic token, ${t.length} characters${wrong ? ' — classic tokens are exactly 40' : ''}`, bad: wrong };
+  }
+  if (/^gh[osu]_/.test(t)) return { text: `OAuth/app token, ${t.length} characters`, bad: false };
+  return {
+    text: `unrecognised prefix, ${t.length} characters. GitHub tokens start with ` +
+          `github_pat_ or ghp_. If your browser autofilled your GitHub account password here, ` +
+          `that will never authenticate — clear the field and paste the token again`,
+    bad: true,
+  };
+}
+
+async function testToken() {
+  document.getElementById('banners').innerHTML = '';
+  const { token, notes } = readToken();
+  const shape = describeToken(token);
+  const note = notes.length ? ` <em>(${notes.join('; ')})</em>` : '';
+
+  if (!token) {
+    const blocker = blockingTokenProblem();
+    banner(blocker ? 'err' : 'warn', blocker
+      ? `<strong>Token not usable.</strong> ${blocker}`
+      : `<strong>No token entered.</strong> Paste one into the field first.`);
+    return;
+  }
+  if (shape.bad) {
+    banner('err', `<strong>The token looks wrong before we even ask GitHub:</strong> ${esc(shape.text)}.${note}`);
+    return;
+  }
+
+  const btn = document.getElementById('test-token');
+  btn.disabled = true;
+  btn.textContent = 'Testing…';
+  try {
+    const res = await fetch('https://api.github.com/user', {
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const me = await res.json();
+      banner('warn',
+        `<strong>Token works.</strong> Authenticated as <code>${esc(me.login)}</code> — ${esc(shape.text)}.${note}
+         Rate limit: ${esc(res.headers.get('x-ratelimit-remaining') ?? '?')}/${esc(res.headers.get('x-ratelimit-limit') ?? '?')} remaining.
+         If Run still fails, the problem is not the token.`);
+    } else if (res.status === 401) {
+      banner('err',
+        `<strong>GitHub rejected it: 401 Bad credentials.</strong> Shape is plausible (${esc(shape.text)}),${note}
+         so the value itself is expired, revoked, or not a real token. Generate a new one at
+         <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener">Developer settings</a>:
+         resource owner <strong>your own account</strong>, <strong>no</strong> permissions, then paste the whole value.`);
+    } else if (res.status === 403 && res.headers.get('x-github-sso')) {
+      banner('err', `<strong>The token needs SSO authorisation</strong> before it can be used.`);
+    } else {
+      banner('err', `<strong>Unexpected response ${res.status}.</strong> ${esc((await res.text()).slice(0, 200))}`);
+    }
+  } catch (e) {
+    banner('err', `<strong>Could not reach api.github.com:</strong> ${esc(e.message)}. A network block or extension may be interfering.`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test token';
+  }
+}
+
+function authHeaders() {
+  const { token } = readToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function gh(url) {
+  if (authFailure) throw new AuthError(authFailure);
+  const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json', ...authHeaders() } });
+
+  if (res.status === 401) {
+    authFailure = 'bad-credentials';
+    throw new AuthError('Bad credentials');
+  }
+  // SAML/SSO-protected orgs answer 403 with this header until the token is authorised.
+  if (res.status === 403 && res.headers.get('x-github-sso')) {
+    authFailure = 'sso';
+    throw new AuthError('SSO authorisation required');
+  }
+
+  const rem = res.headers.get('x-ratelimit-remaining');
+  if (rem !== null) {
+    rateLimit = {
+      remaining: Number(rem),
+      limit: Number(res.headers.get('x-ratelimit-limit')),
+      reset: Number(res.headers.get('x-ratelimit-reset')) * 1000,
+    };
+    paintRateLimit();
+  }
+  return res;
+}
+
+function paintRateLimit() {
+  const el = document.getElementById('ratelimit');
+  if (rateLimit.remaining == null) { el.textContent = ''; return; }
+  const resetIn = rateLimit.reset ? fmtDur(rateLimit.reset - Date.now()) : '';
+  el.textContent = `API ${rateLimit.remaining}/${rateLimit.limit} left${resetIn ? ` · resets in ${resetIn}` : ''}`;
+  el.style.color = rateLimit.remaining < 20 ? 'var(--critical)' : 'var(--text-secondary)';
+}
+
+/* ------------------------------------------------------------------ loader */
 
 async function loadBuildData() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let branches = urlParams.get('branches');
-    if (document.getElementById('branches').value.trim() !== '') branches = document.getElementById('branches').value;
-    else if (branches != null) document.getElementById('branches').value = branches;
-    if (branches) branches = branches.split(',').map(b => b.trim());
+  const btn = document.getElementById('trigger');
+  btn.disabled = true;
+  btn.textContent = 'Loading…';
+  document.getElementById('banners').innerHTML = '';
+  const errors = [];
+  authFailure = null;   // a fresh run deserves a fresh verdict on the token
 
-    const yamls = [
-        `${baseConfigURL}/serverless-operator.yaml`,
-        `${baseConfigURL}/serving.yaml`,
-        `${baseConfigURL}/eventing.yaml`,
-        `${baseConfigURL}/eventing-kafka-broker.yaml`,
-        `${baseConfigURL}/eventing-istio.yaml`,
-        `${baseConfigURL}/eventing-integrations.yaml`,
-        `${baseConfigURL}/client.yaml`,
-        `${baseConfigURL}/kn-plugin-event.yaml`,
-        `${baseConfigURL}/kn-plugin-func.yaml`,
-        `${baseConfigURL}/serving-net-istio.yaml`,
-        `${baseConfigURL}/serving-net-kourier.yaml`,
-        `${baseConfigURL}/backstage-plugins.yaml`,
-    ];
+  // Refuse obviously-wrong input before spending a single request on it.
+  const blocker = blockingTokenProblem();
+  if (blocker) {
+    banner('err', `<strong>Token not usable.</strong> ${blocker}
+      <br>Easiest reliable fix, if you have the GitHub CLI:
+      <code>gh auth token | pbcopy</code> &mdash; then paste into the field.`);
+    btn.disabled = false;
+    btn.textContent = 'Run';
+    return;
+  }
+  // A single stray character is worth repairing silently, but still worth saying.
+  const { notes: tokenNotes } = readToken();
+  if (tokenNotes.length) {
+    banner('warn', `<strong>Cleaned up the pasted token:</strong> ${esc(tokenNotes.join('; '))}.`);
+  }
 
-    const allConfigs = await Promise.all(
-        yamls.flatMap(async (u) => {
-            const yamlResp = await fetch(u + `?_=${Date.now()}`);
-            const text = await yamlResp.text();
-            const doc = jsyaml.load(text);
-            return doc.repositories.flatMap(r => {
-                return Object.keys(doc.config.branches)
-                    .filter(b => branches ? branches.includes(b) : b !== "release-next")
-                    .map(async (b) => {
-                        const headers = document.getElementById("pat").value.trim()
-                            ? { "Authorization": `Bearer ${document.getElementById("pat").value}` }
-                            : {};
-                        const res = await fetch(
-                            `https://api.github.com/repos/${r.org}/${r.repo}/commits/${b}/check-runs?per_page=100&_=${Date.now()}`,
-                            { headers }
-                        );
-                        const json = await res.json();
-                        const latestCommit = json.check_runs?.[0]?.head_sha?.slice(0, 7) || '';
-                        const lastSuccess = json.check_runs?.find(c => c.conclusion === 'success')?.head_sha?.slice(0, 7) || '';
-                        return { branch: b, org: r.org, repo: r.repo, runs: json, latestCommit, lastSuccessCommit: lastSuccess };
-                    });
-            });
-        })
-    );
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const input = document.getElementById('branches');
+    if (!input.value.trim() && params.get('branches')) input.value = params.get('branches');
+    const branchFilter = input.value.trim()
+      ? input.value.split(',').map(b => b.trim()).filter(Boolean)
+      : null;
 
-    const flatConfigs = (await Promise.all(allConfigs.flat())).flat();
+    const url = new URL(window.location.href);
+    if (branchFilter) url.searchParams.set('branches', branchFilter.join(','));
+    else url.searchParams.delete('branches');
+    history.replaceState(null, '', url);
 
-    const tableData = flatConfigs.flatMap(item => {
-        return item.runs.check_runs
-            .filter(run => run.name.includes('Konflux'))
-            .map(run => {
-                const separator = run.name.indexOf('/');
-                let testName = separator >= 0 ? run.name.slice(separator + 1).trim() : run.name;
-                const rebuildNeeded = !item.lastSuccessCommit || !item.lastSuccessCommit.includes(item.latestCommit);
+    // 1. Pull the repo/branch matrix out of the hack configs.
+    const targets = [];
+    await Promise.all(CONFIGS.map(async name => {
+      try {
+        const res = await fetch(`${BASE_CONFIG_URL}/${name}.yaml?_=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const doc = jsyaml.load(await res.text());
+        const branches = Object.keys(doc?.config?.branches || {})
+          .filter(b => branchFilter ? branchFilter.includes(b) : b !== 'release-next');
+        for (const r of doc?.repositories || []) {
+          for (const b of branches) targets.push({ org: r.org, repo: r.repo, branch: b });
+        }
+      } catch (e) {
+        errors.push(`config ${name}.yaml: ${e.message}`);
+      }
+    }));
 
-                return {
-                    branch: item.branch,
-                    repo: item.repo,
-                    name: run.name,
-                    status: run.output?.title || run.conclusion,
-                    started: new Date(run.started_at).toLocaleString(),
-                    org: item.org,
-                    commitSha: run.head_sha,
-                    testName,
-                    runUrl: run.html_url,
-                    latest: item.latestCommit,
-                    success: item.lastSuccessCommit,
-                    rebuildNeeded
-                };
-            });
-    });
-
-    new DataTable('#build-status-table', {
-        destroy: true,
-        paging: false,
-        data: tableData.map(item => [
-            item.branch,
-            item.repo,
-            item.name,
-            item.status,
-            item.started,
-            `<button onClick="retriggerTest('${item.org}', '${item.repo}', '${item.branch}', '${item.commitSha}', '${item.testName}')">retest</button>`,
-            `<a href="${item.runUrl}" target="_blank">link</a>`,
-            item.latest,
-            item.success,
-            `<span title="Latest commit ${item.latest} not present in last success commit">${item.rebuildNeeded ? "⚠️ Yes" : "🟢 No"}</span>`
-        ]),
-        createdRow: function(row, data) {
-            const status = data[3]?.toLowerCase() || '';
-            if (status.includes('success')) $(row).addClass('success-row');
-            else if (status.includes('failure')) $(row).addClass('failure-row');
-
-            if (data[9].includes("⚠️")) $(row).removeClass('success-row failure-row').addClass('rebuild-needed');
-        },
-        columns: [
-            { title: "Branch" },
-            { title: "Repository" },
-            { title: "Run Name" },
-            { title: "Status" },
-            { title: "Started" },
-            { title: "Trigger Retest" },
-            { title: "Run" },
-            { title: "Latest Commit" },
-            { title: "Last Success Commit" },
-            { title: "Rebuild Needed" }
-        ],
-        search: { search: '!-ec !-test-' }
-    });
-}
-
-// retriggerTest with silent option
-async function retriggerTest(org, repo, branch, commitSha, testName, silent=false) {
-    const url = `https://api.github.com/repos/${org}/${repo}/commits/${commitSha}/comments`;
-    const token = document.getElementById("pat").value.trim();
-    if (!token) return silent ? console.warn("Token required") : alert("Token required");
-
-    const comment = `/retest ${testName} branch:${branch}`;
-    const response = await fetch(url, {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ body: comment })
-    });
-
-    if (!silent) alert(response.ok ? "Run retriggered!" : `Failed: ${await response.text()}`);
-}
-
-// Fixed rebuildAll
-function rebuildAll() {
-    const rows = document.querySelectorAll("#build-status-table tr.rebuild-needed");
-    if (rows.length === 0) {
-        alert("✅ All builds are up-to-date!");
-        return;
+    if (!targets.length) {
+      banner('warn', 'No repository/branch combinations matched. Check the branch names.');
+      return;
     }
 
-    if (!confirm(`Trigger rebuild for ${rows.length} flagged runs?`)) return;
-
-    // Trigger all rebuilds silently
-    rows.forEach(row => {
-        const buttons = row.querySelectorAll("button");
-        if (buttons.length > 0) {
-            const onClickAttr = buttons[0].getAttribute('onClick');
-            // Evaluate JS with silent=true
-            eval(onClickAttr.replace(')', ', true)'));
-        }
+    // 2. One check-runs call per repo+branch.
+    const fetched = await pool(targets, CONCURRENCY, async t => {
+      try {
+        const res = await gh(`https://api.github.com/repos/${t.org}/${t.repo}/commits/${t.branch}/check-runs?per_page=100&_=${Date.now()}`);
+        if (res.status === 404) return null;              // branch absent in this repo
+        if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+        return { ...t, json: await res.json() };
+      } catch (e) {
+        // One auth banner is worth more than N identical "Bad credentials" lines.
+        if (!(e instanceof AuthError)) errors.push(`${t.org}/${t.repo}@${t.branch}: ${e.message}`);
+        return null;
+      }
     });
 
-    alert(`✅ ${rows.length} rebuild(s) triggered!`);
+    // 3. Flatten into rows.
+    const prev = loadSnapshot();
+    rows = [];
+    for (const item of fetched) {
+      if (!item) continue;
+      const all = item.json.check_runs || [];
+      // The API resolves the ref to a single commit, so every run shares one head SHA.
+      const headSha = all[0]?.head_sha || '';
+      const konflux = all.filter(r => r.name.includes('Konflux'));
+      // Staleness is per component, not per branch: one green component must not
+      // mask nineteen red ones sitting on the same head commit. A component is
+      // stale only if nothing green exists AND nothing is already on its way -
+      // a build still running does not need rebuilding.
+      const componentOf = run => run.name.split('/').pop().trim();
+      const succeeded = new Set(konflux.filter(r => r.conclusion === 'success').map(componentOf));
+      const inFlight = new Set(konflux.filter(r => r.status !== 'completed').map(componentOf));
+
+      for (const run of konflux) {
+        const tasks = parseTaskTable(run.output?.text);
+        const segments = run.name.split('/').map(s => s.trim());
+        const component = segments[segments.length - 1];
+        // Conforma ("-ec") checks are not builds, so staleness does not apply.
+        const rebuildNeeded = PAC_RUN.test(component)
+          && !succeeded.has(component) && !inFlight.has(component);
+
+        const failedTasks = (tasks || [])
+          .filter(t => taskState(t.status) === 'failure')
+          .map(t => t.name);
+        // Deduplicate: a matrix task fails once per platform but is one problem.
+        const uniqueFailed = [...new Set(failedTasks)];
+        const tone = conclusionTone(run);
+        const key = `${item.org}/${item.repo}@${item.branch}/${component}`;
+        const before = prev[key];
+
+        rows.push({
+          idx: rows.length,
+          key,
+          failedTasks: uniqueFailed,
+          // Only meaningful when something failed; a run with no parsed task
+          // table gets the benefit of the doubt.
+          policyOnly: uniqueFailed.length > 0 && uniqueFailed.every(n => taskKind(n) === 'policy'),
+          isNewFailure: tone === 'critical' && before?.conclusion === 'success',
+          selected: false,
+          lastGreen: null,
+          branch: item.branch,
+          repo: item.repo,
+          org: item.org,
+          fullName: run.name,
+          component,
+          retestName: component,
+          retestable: PAC_RUN.test(component),
+          statusText: run.status === 'completed' ? (run.output?.title || run.conclusion || 'completed') : run.status.replace('_', ' '),
+          tone,
+          startedAt: run.started_at ? Date.parse(run.started_at) : 0,
+          commitSha: run.head_sha || headSha,
+          runUrl: run.html_url,
+          konfluxUrl: run.details_url && run.details_url.includes('konflux') ? run.details_url : null,
+          taskInfo: buildTasks(run),
+          arch: buildArch(run, tasks),
+          rebuildNeeded,
+        });
+      }
+    }
+
+    // 4. Optionally walk history to find each broken component's last green commit.
+    const depth = Number(document.getElementById('depth').value);
+    if (depth) await findLastGreen(depth, errors);
+
+    saveSnapshot(rows);
+    buildClusters();
+
+    if (authFailure === 'bad-credentials') {
+      banner('err',
+        `<strong>GitHub rejected the token &mdash; 401 Bad credentials.</strong> No data was loaded.
+         This is the credential itself being unrecognised, not a permissions problem
+         (that would be 403 or 404). Usual causes, most common first:
+         <ul>
+           <li><strong>It expired.</strong> Fine-grained tokens default to 30 days.
+             <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener">Check the expiry date</a>.</li>
+           <li><strong>It was truncated when copied</strong> &mdash; GitHub only shows the value once.
+             A fine-grained token starts <code>github_pat_</code> and is ~93 characters; a classic one
+             starts <code>ghp_</code> and is 40.</li>
+           <li><strong>It was revoked</strong>, or you pasted a token for a different account.</li>
+           <li><strong>It is still pending approval</strong>, if you set the resource owner to an
+             organisation. Set the owner to your own account instead &mdash; these repos are public,
+             so the token needs no permissions at all.</li>
+         </ul>
+         Verify it outside this page with:
+         <code>curl -sI -H "Authorization: Bearer $TOKEN" https://api.github.com/user | head -1</code>
+         &mdash; <code>200</code> means the token is good, <code>401</code> means it is not.`);
+    } else if (authFailure === 'sso') {
+      banner('err',
+        `<strong>The token needs SSO authorisation.</strong> No data was loaded.
+         Open <a href="https://github.com/settings/tokens" target="_blank" rel="noopener">your token settings</a>,
+         find this token, and authorise it for the organisation.`);
+    }
+
+    if (errors.length) banner('err', renderErrors(errors));
+    if (rateLimit.remaining != null && rateLimit.remaining < 50 && !readToken().token) {
+      banner('warn', 'You are close to the unauthenticated rate limit. Add a token to see the full matrix.');
+    }
+
+    renderTiles();
+    renderTable();
+    document.getElementById('lastrun').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run';
+  }
 }
+
+/* ------------------------------------------------------- last green commit */
+
+// The check-runs endpoint only ever describes one commit, so "when did this last
+// build?" needs history walked explicitly. Only branches that actually have a
+// broken or stale component are scanned, and only the commits between head and
+// the first green result - so the cost scales with breakage, not repo count.
+async function findLastGreen(depth, errors) {
+  const needy = new Map();
+  for (const r of rows) {
+    if (r.tone !== 'critical' && !r.rebuildNeeded) continue;
+    const k = `${r.org}/${r.repo}@${r.branch}`;
+    if (!needy.has(k)) needy.set(k, { org: r.org, repo: r.repo, branch: r.branch, components: new Set() });
+    needy.get(k).components.add(r.component);
+  }
+  if (!needy.size) return;
+
+  const estimate = needy.size * (depth + 1);
+  if (rateLimit.remaining != null && estimate > rateLimit.remaining) {
+    banner('warn', `Skipped the last-green scan: it needs about ${estimate} API calls but only ${rateLimit.remaining} remain.`);
+    return;
+  }
+
+  const found = await pool([...needy.values()], 4, async job => {
+    const out = new Map();
+    try {
+      const listRes = await gh(`https://api.github.com/repos/${job.org}/${job.repo}/commits?sha=${encodeURIComponent(job.branch)}&per_page=${depth + 1}`);
+      if (!listRes.ok) throw new Error(`HTTP ${listRes.status}`);
+      const commits = await listRes.json();
+
+      // commits[0] is head, already covered by the main fetch.
+      for (let i = 1; i < commits.length; i++) {
+        if (out.size === job.components.size) break;
+        const res = await gh(`https://api.github.com/repos/${job.org}/${job.repo}/commits/${commits[i].sha}/check-runs?per_page=100`);
+        if (!res.ok) continue;
+        const data = await res.json();
+        for (const run of data.check_runs || []) {
+          if (run.conclusion !== 'success') continue;
+          const comp = run.name.split('/').pop().trim();
+          if (job.components.has(comp) && !out.has(comp)) {
+            out.set(comp, { sha: commits[i].sha, behind: i, date: commits[i].commit?.committer?.date });
+          }
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof AuthError)) errors.push(`last-green ${job.repo}@${job.branch}: ${e.message}`);
+    }
+    return { job, out };
+  });
+
+  for (const { job, out } of found) {
+    for (const r of rows) {
+      if (r.org !== job.org || r.repo !== job.repo || r.branch !== job.branch) continue;
+      if (out.has(r.component)) r.lastGreen = out.get(r.component);
+      else if (r.tone === 'critical' || r.rebuildNeeded) r.lastGreen = { none: true, depth };
+    }
+  }
+}
+
+/* --------------------------------------------------------- failure clusters */
+
+// Group broken runs by the task that failed. One red task across eleven
+// components is one problem, and retesting eleven rows will not fix it.
+function buildClusters() {
+  const byTask = new Map();
+  for (const r of rows) {
+    for (const name of r.failedTasks) {
+      if (!byTask.has(name)) byTask.set(name, []);
+      byTask.get(name).push(r);
+    }
+  }
+  clusters = [...byTask.entries()]
+    .map(([task, affected]) => ({
+      task,
+      kind: taskKind(task),
+      rows: affected,
+      count: affected.length,
+      repos: new Set(affected.map(r => r.repo)).size,
+      branches: new Set(affected.map(r => r.branch)).size,
+    }))
+    .sort((a, b) => b.count - a.count || a.task.localeCompare(b.task));
+  renderClusters();
+}
+
+function renderClusters() {
+  const card = document.getElementById('clusters-card');
+  const host = document.getElementById('clusters');
+  if (!clusters.length) { card.hidden = true; host.innerHTML = ''; return; }
+  card.hidden = false;
+
+  const max = clusters[0].count;
+  host.innerHTML = clusters.slice(0, 12).map(c => `
+    <button class="cluster" type="button" data-cluster="${esc(c.task)}" aria-pressed="${activeCluster === c.task}">
+      <span class="cluster-bar" style="width:${Math.max(3, Math.round((c.count / max) * 90))}px"></span>
+      <span class="cluster-name">${esc(c.task)}</span>
+      ${c.kind === 'policy' ? '<span class="tag policy" title="Judges the commit, not the infrastructure - a retest will reach the same verdict">policy</span>' : ''}
+      <span class="cluster-count">${c.count} run${c.count === 1 ? '' : 's'} · ${c.repos} repo${c.repos === 1 ? '' : 's'} · ${c.branches} branch${c.branches === 1 ? '' : 'es'}</span>
+    </button>`).join('')
+    + (clusters.length > 12 ? `<div class="muted" style="font-size:12px;margin-top:6px">… and ${clusters.length - 12} more failing task(s)</div>` : '');
+}
+
+document.getElementById('clusters').addEventListener('click', e => {
+  const el = e.target.closest('[data-cluster]');
+  if (!el) return;
+  activeCluster = activeCluster === el.dataset.cluster ? null : el.dataset.cluster;
+  renderClusters();
+  applyFilter();
+
+  // A cluster can be made entirely of rows the text filter hides (the default
+  // hides "-ec" runs). Selecting it and getting an empty table is a dead end, so
+  // drop the text filter rather than silently showing nothing.
+  document.querySelectorAll('.banner.cluster-note').forEach(n => n.remove());
+  if (activeCluster && table.rows({ search: 'applied' }).count() === 0 && table.search()) {
+    table.search('').draw();
+    banner('warn cluster-note', `Cleared the text filter: every run failing <code>${esc(activeCluster)}</code> was hidden by it.`);
+  }
+});
+
+function renderTable() {
+  if (table) { table.destroy(); document.getElementById('build-status-table').innerHTML = ''; }
+
+  table = new DataTable('#build-status-table', {
+    data: rows,
+    destroy: true,
+    paging: false,
+    stateSave: true,
+    stateDuration: 60 * 60 * 24 * 7,
+    order: [[5, 'asc']],
+    search: { search: '!-ec !-test-' },
+    language: { info: '_TOTAL_ runs', infoFiltered: ' (of _MAX_)', search: 'Filter' },
+    columns: [
+      {
+        title: '<input type="checkbox" id="select-all" title="Select all visible rows">',
+        data: null, orderable: false, searchable: false, className: 'select-col',
+        render: (d, t, row) => t !== 'display' ? (row.selected ? 1 : 0)
+          : `<input type="checkbox" data-select="${row.idx}" ${row.selected ? 'checked' : ''}
+               ${row.retestable ? '' : 'disabled title="Conforma check - cannot be retested by comment"'}>`,
+      },
+      { title: 'Branch', data: 'branch', render: (d, t) => t === 'display' ? `<span class="mono">${esc(d)}</span>` : d },
+      { title: 'Repository', data: 'repo' },
+      {
+        title: 'Component', data: 'component',
+        render: (d, t, row) => t === 'filter' ? row.fullName
+          : t !== 'display' ? d
+          : `<span title="${esc(row.fullName)}">${esc(d)}</span>${
+              row.isNewFailure ? ' <span class="tag new" title="This component was green on your last visit">new</span>' : ''}`,
+      },
+      {
+        title: 'Status', data: 'statusText',
+        render: (d, t, row) => t === 'display' ? renderStatus(row) : d,
+      },
+      {
+        title: 'Tasks', data: null,
+        render: (d, t, row) => t === 'display'
+            ? renderTasks(row.taskInfo) + (row.policyOnly
+                ? ' <span class="tag policy" title="Every failed task here judges the commit, not the build infrastructure. A retest will reach the same verdict.">policy</span>'
+                : '')
+          : t === 'sort' || t === 'type' ? row.taskInfo.sort
+          : `${row.taskInfo.label} ${row.failedTasks.join(' ')}`,
+      },
+      {
+        title: 'Arch', data: null,
+        render: (d, t, row) => t === 'display' ? renderArch(row.arch)
+          : t === 'sort' || t === 'type' ? row.arch.chips.filter(c => c.state === 'failure').length * 100 + row.arch.count
+          : row.arch.chips.map(c => c.platform).join(' '),
+      },
+      {
+        title: 'Started', data: 'startedAt',
+        render: (d, t) => t === 'display'
+          ? (d ? `<span class="muted" title="${esc(new Date(d).toLocaleString())}">${esc(fmtAgo(d))}</span>` : '')
+          : d,
+      },
+      {
+        title: 'Commit', data: 'commitSha',
+        render: (d, t, row) => t === 'display' && d
+          ? `<a class="mono" href="https://github.com/${esc(row.org)}/${esc(row.repo)}/commit/${esc(d)}" target="_blank" rel="noopener">${esc(d.slice(0, 7))}</a>`
+          : (d || ''),
+      },
+      {
+        title: 'Rebuild', data: 'rebuildNeeded',
+        render: (d, t) => t === 'display'
+          ? (d ? `<span class="pill" style="--pill-color:var(--warning)" title="No successful Konflux run on the head commit"><span class="dot"></span>Needed</span>`
+               : `<span class="muted">No</span>`)
+          : (d ? 1 : 0),
+      },
+      {
+        title: 'Last green', data: null,
+        render: (d, t, row) => {
+          const g = row.lastGreen;
+          if (t === 'sort' || t === 'type') return g ? (g.none ? 9999 : g.behind) : -1;
+          if (t !== 'display') return g && !g.none ? g.sha : '';
+          if (!g) return '<span class="muted">&mdash;</span>';
+          if (g.none) return `<span class="muted" title="No successful run found in the last ${g.depth} commits">none in ${g.depth}</span>`;
+          return `<a class="mono" href="https://github.com/${esc(row.org)}/${esc(row.repo)}/commit/${esc(g.sha)}"
+                     target="_blank" rel="noopener"
+                     title="Last commit this component built successfully${g.date ? `, ${new Date(g.date).toLocaleString()}` : ''}"
+                  >${esc(g.sha.slice(0, 7))}</a> <span class="muted">&minus;${g.behind}</span>`;
+        },
+      },
+      {
+        title: 'Actions', data: null, orderable: false, searchable: false,
+        render: (d, t, row) => t !== 'display' ? '' : `<div class="actions">
+          <button class="tiny secondary" data-retest="${row.idx}"
+            ${row.retestPosted ? 'disabled' : ''}
+            ${row.retestable ? '' : 'title="Conforma check - a /retest comment cannot address it"'}
+          >${row.retestPosted ? 'Sent' : 'Retest'}</button>
+          <a href="${esc(row.runUrl)}" target="_blank" rel="noopener">GH</a>
+          ${row.konfluxUrl ? `<a href="${esc(row.konfluxUrl)}" target="_blank" rel="noopener">Konflux</a>` : ''}
+        </div>`,
+      },
+    ],
+    createdRow: (tr, data) => {
+      tr.classList.add(`row-${data.tone === 'idle' ? 'warning' : data.tone}`);
+      if (data.rebuildNeeded && data.tone !== 'critical') tr.classList.add('row-stale');
+    },
+  });
+
+  // Bulk actions follow the filter, so their counts must follow every redraw.
+  table.on('draw', () => { updateBulkButtons(); syncSelectAll(); });
+  applyFilter();
+  updateBulkButtons();
+}
+
+/* --------------------------------------------------------------- selection */
+
+function syncSelectAll() {
+  const box = document.getElementById('select-all');
+  if (!box) return;
+  const eligible = visibleRows().filter(r => r.retestable);
+  const chosen = eligible.filter(r => r.selected).length;
+  box.checked = eligible.length > 0 && chosen === eligible.length;
+  box.indeterminate = chosen > 0 && chosen < eligible.length;
+  box.disabled = eligible.length === 0;
+}
+
+document.querySelector('#build-status-table').addEventListener('change', e => {
+  if (e.target.id === 'select-all') {
+    const on = e.target.checked;
+    for (const r of visibleRows()) if (r.retestable) r.selected = on;
+    table.rows().invalidate('data').draw(false);
+    return;
+  }
+  const box = e.target.closest('[data-select]');
+  if (!box) return;
+  const row = rows[Number(box.dataset.select)];
+  if (row) row.selected = box.checked;
+  updateBulkButtons();
+  syncSelectAll();
+});
+
+/* ------------------------------------------------------------ tile filters */
+
+function applyFilter() {
+  if (!table) return;
+  DataTable.ext.search = DataTable.ext.search.filter(f => f._tileFilter !== true);
+  if (activeFilter || activeCluster) {
+    const fn = (settings, dataArr, index, row) => {
+      if (activeCluster && !row.failedTasks.includes(activeCluster)) return false;
+      if (!activeFilter) return true;
+      if (activeFilter === 'stale') return !!row.rebuildNeeded;
+      if (activeFilter === 'archfail') return row.arch.chips.some(c => c.state === 'failure');
+      if (activeFilter === 'newfail') return !!row.isNewFailure;
+      if (activeFilter === 'warning') return ['warning', 'serious', 'idle'].includes(row.tone);
+      return row.tone === activeFilter;
+    };
+    fn._tileFilter = true;
+    DataTable.ext.search.push(fn);
+  }
+  table.draw();
+}
+
+document.getElementById('tiles').addEventListener('click', e => {
+  const tile = e.target.closest('[data-filter]');
+  if (!tile) return;
+  const key = tile.dataset.filter || null;
+  activeFilter = activeFilter === key ? null : key;
+  renderTiles();
+  applyFilter();
+});
+
+/* ------------------------------------------------------------------ retest */
+
+async function retriggerTest(row) {
+  const { token } = readToken();
+  if (!token) throw new Error('A token is required to post a retest comment.');
+  const res = await fetch(`https://api.github.com/repos/${row.org}/${row.repo}/commits/${row.commitSha}/comments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: `/retest ${row.retestName} branch:${row.branch}` }),
+  });
+  if (res.status === 401) throw new Error('401 Bad credentials - the token is expired, truncated or revoked.');
+  if (res.status === 403) {
+    throw new Error(res.headers.get('x-github-sso')
+      ? '403 - the token needs SSO authorisation for this organisation.'
+      : '403 - the token lacks permission to comment on this repository.');
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 160)}`);
+}
+
+document.querySelector('#build-status-table').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-retest]');
+  if (!btn) return;
+  const row = rows[Number(btn.dataset.retest)];
+  if (!row) return;
+  if (!confirm(`Post "/retest ${row.retestName} branch:${row.branch}" on ${row.org}/${row.repo}@${row.commitSha.slice(0, 7)}?`)) return;
+  btn.disabled = true;
+  btn.textContent = '…';
+  try {
+    await retriggerTest(row);
+    row.retestPosted = true;
+    btn.textContent = 'Sent';
+    updateBulkButtons();
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Retest';
+    banner('err', `Retest failed for ${esc(row.component)}: ${esc(err.message)}`);
+  }
+});
+
+/* -------------------------------------------------------------- bulk retest */
+
+// Bulk actions deliberately operate on the rows CURRENTLY VISIBLE in the table,
+// so the filter box and the stat tiles are the scoping mechanism. Acting on rows
+// the user cannot see is how you accidentally retest half the org.
+function visibleRows() {
+  return table ? table.rows({ search: 'applied' }).data().toArray() : [];
+}
+
+// A `/retest <name>` command addresses a Pipelines-as-Code PipelineRun. Conforma
+// ("-ec") check runs are not one, so a comment naming them does nothing - they are
+// excluded from bulk actions rather than posted as noise.
+function bulkTargets(which) {
+  const seen = new Set();
+  const pool = which === 'selected' ? rows.filter(r => r.selected) : visibleRows();
+  return pool.filter(row => {
+    const match = which === 'failed' ? row.tone === 'critical'
+      : which === 'stale' ? row.rebuildNeeded
+      : true;                                    // 'selected' - the user chose it
+    if (!match || !row.retestable || row.retestPosted) return false;
+    // Never pile a retest onto a build that is already in flight.
+    if (row.tone === 'running' || row.tone === 'idle') return false;
+    // Same component on the same commit twice (a re-run) needs only one comment.
+    const key = `${row.org}/${row.repo}@${row.commitSha}:${row.retestName}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function summarise(targets) {
+  const byRepo = new Map();
+  for (const t of targets) {
+    const k = `${t.repo} @ ${t.branch}`;
+    byRepo.set(k, (byRepo.get(k) || 0) + 1);
+  }
+  const lines = [...byRepo].map(([k, n]) => `  • ${k} — ${n} run(s)`);
+  return lines.slice(0, 15).join('\n') + (lines.length > 15 ? `\n  … and ${lines.length - 15} more` : '');
+}
+
+async function bulkRetest(which, btn) {
+  const label = which === 'failed' ? 'failed' : which === 'stale' ? 'stale' : 'selected';
+  const targets = bulkTargets(which);
+
+  if (!targets.length) {
+    const scope = which === 'selected' ? rows.filter(r => r.selected) : visibleRows();
+    const skipped = scope.filter(r =>
+      (which === 'failed' ? r.tone === 'critical' : which === 'stale' ? r.rebuildNeeded : true)
+      && !r.retestable).length;
+    alert(`No ${label} runs to retest.` +
+      (skipped ? `\n\n${skipped} matching row(s) are Conforma ("-ec") checks, which a /retest comment cannot address.` : ''));
+    return;
+  }
+
+  // Surface the ones a retest almost certainly will not help, before spending CI on them.
+  const policyOnly = targets.filter(r => r.policyOnly);
+  const warning = policyOnly.length
+    ? `\n\n⚠ ${policyOnly.length} of these failed only policy/scan tasks ` +
+      `(${[...new Set(policyOnly.flatMap(r => r.failedTasks))].slice(0, 4).join(', ')}). ` +
+      `Those judge the commit, not the infrastructure, so a retest will likely fail the same way.`
+    : '';
+
+  const ok = confirm(
+    `Retest ${targets.length} ${label} run(s)?\n\n` +
+    `This posts a real commit comment per run and starts real CI:\n\n${summarise(targets)}` +
+    warning + '\n\n' +
+    (which === 'selected' ? 'Only the rows you ticked are included.'
+                          : 'Only rows currently visible in the table are included.')
+  );
+  if (!ok) return;
+
+  btn.disabled = true;
+  const failures = [];
+  let done = 0;
+
+  // Serial, with spacing: GitHub applies a secondary rate limit to content
+  // creation, and tripping it gets the whole burst rejected.
+  for (const row of targets) {
+    btn.textContent = `Posting ${++done}/${targets.length}…`;
+    try {
+      await retriggerTest(row);
+      row.retestPosted = true;
+    } catch (e) {
+      failures.push(`${row.repo}/${row.component}: ${e.message}`);
+    }
+    if (done < targets.length) await new Promise(r => setTimeout(r, 600));
+  }
+
+  btn.disabled = false;
+  updateBulkButtons();
+  if (table) table.draw(false);
+
+  const posted = targets.length - failures.length;
+  if (failures.length) {
+    banner('err', `<strong>${posted} of ${targets.length} retests posted.</strong><ul>${
+      failures.slice(0, 8).map(f => `<li>${esc(f)}</li>`).join('')
+    }${failures.length > 8 ? `<li>&hellip; and ${failures.length - 8} more</li>` : ''}</ul>`);
+  } else {
+    banner('warn', `${posted} retest comment(s) posted. Re-run to see the new builds.`);
+  }
+}
+
+function updateBulkButtons() {
+  for (const [id, mode, text] of [
+    ['retest-selected', 'selected', 'Retest selected'],
+    ['retest-failed', 'failed', 'Retest failed'],
+    ['rebuild-all', 'stale', 'Retest stale'],
+  ]) {
+    const btn = document.getElementById(id);
+    const n = bulkTargets(mode).length;
+    btn.textContent = `${text}${n ? ` (${n})` : ''}`;
+    btn.disabled = !n;
+  }
+}
+
+/* ------------------------------------------------------------------- setup */
+
+document.getElementById('trigger').addEventListener('click', () => loadBuildData());
+document.getElementById('test-token').addEventListener('click', testToken);
+document.getElementById('retest-selected').addEventListener('click', e => bulkRetest('selected', e.currentTarget));
+document.getElementById('retest-failed').addEventListener('click', e => bulkRetest('failed', e.currentTarget));
+document.getElementById('rebuild-all').addEventListener('click', e => bulkRetest('stale', e.currentTarget));
+
+const patInput = document.getElementById('pat');
+const rememberBox = document.getElementById('remember-pat');
+try {
+  const saved = sessionStorage.getItem('konflux-dashboard-pat');
+  if (saved) { patInput.value = saved; rememberBox.checked = true; }
+} catch { /* ignore */ }
+const persistPat = () => {
+  try {
+    if (rememberBox.checked) sessionStorage.setItem('konflux-dashboard-pat', patInput.value);
+    else sessionStorage.removeItem('konflux-dashboard-pat');
+  } catch { /* ignore */ }
+};
+// Immediate feedback beats discovering the paste was wrong after a failed run.
+function paintTokenState() {
+  const el = document.getElementById('token-state');
+  const { token, found, rawLength } = readToken();
+  if (found === 'empty') { el.textContent = ''; return; }
+  if (found === 'none') {
+    el.innerHTML = `<span style="color:var(--critical)">✗ no GitHub token found in those ${rawLength} characters</span>`;
+    return;
+  }
+  const kind = token.startsWith('github_pat_') ? 'fine-grained' : token.startsWith('ghp_') ? 'classic' : 'token';
+  const extracted = found === 'extracted' && rawLength !== token.length
+    ? ` &mdash; extracted from ${rawLength} characters of surrounding text` : '';
+  el.innerHTML = `<span style="color:var(--good)">✓ ${kind} token detected, ${token.length} characters${extracted}</span>`;
+}
+patInput.addEventListener('input', paintTokenState);
+patInput.addEventListener('change', persistPat);
+paintTokenState();   // a token restored from sessionStorage deserves the same verdict
+rememberBox.addEventListener('change', persistPat);
+
+document.getElementById('refresh').addEventListener('change', e => {
+  clearInterval(refreshTimer);
+  const secs = Number(e.target.value);
+  if (secs) refreshTimer = setInterval(() => loadBuildData(), secs * 1000);
+});
+
+document.getElementById('branches').addEventListener('keydown', e => {
+  if (e.key === 'Enter') loadBuildData();
+});
+
+const initialBranches = new URLSearchParams(window.location.search).get('branches');
+if (initialBranches) document.getElementById('branches').value = initialBranches;
+renderTiles();
 </script>
 </body>
 </html>
